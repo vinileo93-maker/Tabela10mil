@@ -142,6 +142,14 @@
       font-weight: 700;
       white-space: nowrap;
     }
+    .feedback {
+      max-width: 340px;
+      margin: -4px auto 8px;
+      font-size: 0.78rem;
+      color: #b91c1c;
+      text-align: center;
+      min-height: 1em;
+    }
     .toolbar {
       display: flex;
       justify-content: center;
@@ -214,7 +222,7 @@
       font-size: 0.9rem;
       font-weight: 700;
       color: var(--text);
-      scroll-margin-top: 380px;
+      scroll-margin-top: 400px;
       transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
     .tile.min-pending {
@@ -271,8 +279,18 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 18px;
-      max-width: 360px;
+      max-width: 380px;
       width: calc(100% - 32px);
+    }
+    dialog:not([open]) { display: none; }
+    dialog.fallback-open {
+      display: block;
+      position: fixed;
+      inset: 50% auto auto 50%;
+      transform: translate(-50%, -50%);
+      z-index: 60;
+      margin: 0;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
     }
     dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -286,7 +304,7 @@
         <span class="money-badge" aria-hidden="true">
           <span class="money-circle">$</span>
         </span>
-        <h1>Desafio dos $10.000</h1>
+        <h1>Desafio dos $10.000 — v2</h1>
       </div>
       <div class="stats">
         <div class="stat stat-saved"><small>Guardado</small><strong id="savedEl">R$ 0,00</strong></div>
@@ -300,9 +318,10 @@
       <div class="bar"><div id="barEl"></div></div>
 
       <div class="manual-box" aria-label="Adicionar valor manual">
-        <input id="manualInput" type="text" inputmode="decimal" placeholder="Ex: 15,50 ou 100" aria-label="Valor em reais" />
-        <button id="manualBtn" type="button">Confirmar valor</button>
+        <input id="manualInput" type="text" inputmode="decimal" placeholder="Digite o valor (ex: 15,50)" aria-label="Valor em reais" />
+        <button id="manualBtn" type="button">Confirmar</button>
       </div>
+      <div id="manualFeedback" class="feedback" role="status" aria-live="polite"></div>
 
       <div class="toolbar">
         <button id="filterAll" class="active" type="button">Todos</button>
@@ -337,8 +356,9 @@
   </dialog>
 
   <script>
-    const STORAGE_KEY = "desafio_10k_state_v1";
-    const DB_NAME = "Desafio10kDB";
+    const STORAGE_KEY = "desafio_10k_state_v2";
+    const LEGACY_KEY = "desafio_10k_state_v1";
+    const DB_NAME = "Desafio10kDB_v2";
     const STORE_NAME = "state";
 
     const VALUES = Array.from({ length: 316 }, (_, i) => Number((0.10 + i * 0.20).toFixed(2))).concat(14.40);
@@ -353,16 +373,31 @@
 
     const fmtBRL = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+    function parseBRLInput(rawText) {
+      let s = String(rawText || "").trim().replace(/\s+/g, "").replace(/^R\$/i, "");
+      if (!s) return NaN;
+      if (s.includes(",") && s.includes(".")) {
+        s = s.replace(/\./g, "").replace(",", ".");
+      } else if (s.includes(",")) {
+        s = s.replace(",", ".");
+      }
+      const n = Number(s);
+      return Number.isFinite(n) ? n : NaN;
+    }
+
     function normalizeState(raw) {
       if (!raw || typeof raw !== "object") return null;
       const paid = Array.isArray(raw.paid)
         ? [...new Set(raw.paid.filter((n) => Number.isInteger(n) && n >= 0 && n < VALUES.length))]
         : [];
+      const paidSet = new Set(paid);
       const history = Array.isArray(raw.history)
         ? raw.history.filter((entry) => {
-            if (Number.isInteger(entry)) return paid.includes(entry);
+            if (Number.isInteger(entry)) return paidSet.has(entry);
             if (entry && typeof entry === "object") {
-              if (entry.kind === "batch" && Array.isArray(entry.indices)) return entry.indices.length > 0;
+              if (entry.kind === "batch" && Array.isArray(entry.indices)) {
+                return entry.indices.some((i) => paidSet.has(i));
+              }
               if (entry.kind === "extra" && Number(entry.amount) > 0) return true;
             }
             return false;
@@ -374,35 +409,9 @@
       return { paid, history, extraSaved, logs, updatedAt };
     }
 
-    function readHashState() {
+    function readLocalKey(key) {
       try {
-        const m = (location.hash || "").match(/d10k=([^&]+)/);
-        if (!m) return null;
-        return normalizeState(JSON.parse(decodeURIComponent(escape(atob(m[1])))));
-      } catch { return null; }
-    }
-
-    function writeHashState(snap) {
-      try {
-        const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(snap))));
-        if (b64.length < 28000) history.replaceState(null, "", "#d10k=" + b64);
-      } catch {}
-    }
-
-    function readWindowNameState() {
-      try {
-        if (!window.name || !window.name.startsWith("D10K:")) return null;
-        return normalizeState(JSON.parse(window.name.slice(5)));
-      } catch { return null; }
-    }
-
-    function writeWindowNameState(snap) {
-      try { window.name = "D10K:" + JSON.stringify(snap); } catch {}
-    }
-
-    function readLocalState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(key);
         return raw ? normalizeState(JSON.parse(raw)) : null;
       } catch { return null; }
     }
@@ -459,16 +468,13 @@
       state.updatedAt = Date.now();
       const snap = normalizeState(state);
       writeLocalState(snap);
-      writeWindowNameState(snap);
-      writeHashState(snap);
       await writeIDBState(snap);
     }
 
     async function hydrate() {
       state = pickBestSnapshot([
-        readLocalState(),
-        readWindowNameState(),
-        readHashState(),
+        readLocalKey(STORAGE_KEY),
+        readLocalKey(LEGACY_KEY),
         await readIDBState()
       ]);
       render();
@@ -478,7 +484,6 @@
       const targetCents = Math.round(targetAmount * 100);
       if (targetCents <= 0) return [];
 
-      // Pendentes ordenados do maior para o menor para usar menos quadrados
       const candidates = [];
       for (let i = 0; i < VALUES.length; i++) {
         if (!paidSet.has(i)) {
@@ -488,7 +493,6 @@
       }
       candidates.sort((a, b) => b.cents - a.cents);
 
-      // 1) Tenta guloso primeiro (muito rápido para maioria dos casos)
       let rem = targetCents;
       const greedy = [];
       for (const c of candidates) {
@@ -499,10 +503,9 @@
         }
       }
 
-      // 2) Backtracking limitado para encontrar combinação exata
       let found = null;
       let steps = 0;
-      const maxSteps = 20000;
+      const maxSteps = 25000;
       const path = [];
 
       function dfs(start, remaining) {
@@ -536,15 +539,39 @@
       return { minIdx, maxIdx };
     }
 
-    function jumpToTile(idx) {
-      if (idx < 0) return;
-      const el = tileElements.get(idx);
-      if (!el) return;
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.remove("focus-pulse");
-      void el.offsetWidth;
-      el.classList.add("focus-pulse");
-      setTimeout(() => el.classList.remove("focus-pulse"), 1100);
+    function pulseTiles(indices) {
+      if (!indices || !indices.length) return;
+      const firstEl = tileElements.get(indices[0]);
+      if (firstEl) firstEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      indices.forEach((idx) => {
+        const el = tileElements.get(idx);
+        if (!el) return;
+        el.classList.remove("focus-pulse");
+        void el.offsetWidth;
+        el.classList.add("focus-pulse");
+        setTimeout(() => el.classList.remove("focus-pulse"), 1400);
+      });
+    }
+
+    function openDialogSafe() {
+      const dlg = document.getElementById("confirmDialog");
+      try {
+        if (typeof dlg.showModal === "function") {
+          dlg.showModal();
+          return;
+        }
+      } catch {}
+      dlg.setAttribute("open", "");
+      dlg.classList.add("fallback-open");
+    }
+
+    function closeDialogSafe() {
+      const dlg = document.getElementById("confirmDialog");
+      try {
+        if (dlg.open && typeof dlg.close === "function") dlg.close();
+      } catch {}
+      dlg.removeAttribute("open");
+      dlg.classList.remove("fallback-open");
     }
 
     function render() {
@@ -599,4 +626,135 @@
       grid.replaceChildren(frag);
 
       const logList = document.getElementById("logList");
-      logList.innerHTML
+      logList.innerHTML = state.logs.length
+        ? state.logs.slice(0, 5).map((item) => `<li>${item}</li>`).join("")
+        : "<li>Nenhuma atividade registrada ainda.</li>";
+    }
+
+    function openConfirm(type, payload = null) {
+      const title = document.getElementById("dialogTitle");
+      const text = document.getElementById("dialogText");
+
+      if (type === "pay") {
+        pendingAction = { type: "pay", idx: payload };
+        title.textContent = "Confirmar depósito";
+        text.textContent = `Confirmar e bloquear o valor ${fmtBRL(VALUES[payload])}?`;
+      } else if (type === "manual") {
+        const { amount, indices } = payload;
+        pendingAction = { type: "manual", amount, indices };
+        title.textContent = "Confirmar valor manual";
+        if (indices.length > 0) {
+          const listStr = indices.map((i) => fmtBRL(VALUES[i])).join(" + ");
+          text.textContent = `Deseja confirmar ${fmtBRL(amount)}?\n\nQuadrados que serão marcados:\n${listStr}`;
+        } else {
+          text.textContent = `Não há combinação exata de quadrados pendentes para ${fmtBRL(amount)}.\n\nDeseja confirmar e abater esse valor do total pendente mesmo assim?`;
+        }
+      } else {
+        const last = state.history[state.history.length - 1];
+        if (last === undefined) return;
+        pendingAction = { type: "undo" };
+        title.textContent = "Desfazer último";
+        if (Number.isInteger(last)) {
+          text.textContent = `Desfazer o último valor marcado (${fmtBRL(VALUES[last])})?`;
+        } else if (last.kind === "batch") {
+          text.textContent = `Desfazer o último lote manual (${fmtBRL(last.amount)} - ${last.indices.length} quadrado(s))?`;
+        } else if (last.kind === "extra") {
+          text.textContent = `Desfazer o último depósito avulso (${fmtBRL(last.amount)})?`;
+        }
+      }
+      openDialogSafe();
+    }
+
+    function handleManualSubmit() {
+      const input = document.getElementById("manualInput");
+      const feedback = document.getElementById("manualFeedback");
+      const amount = parseBRLInput(input.value);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        feedback.textContent = "Digite um valor maior que zero (ex: 15,50).";
+        input.focus();
+        return;
+      }
+      feedback.textContent = "";
+      const rounded = Number(amount.toFixed(2));
+      const paidSet = new Set(state.paid);
+      const indices = findExactCombination(rounded, paidSet);
+      openConfirm("manual", { amount: rounded, indices });
+    }
+
+    document.getElementById("manualBtn").addEventListener("click", handleManualSubmit);
+    document.getElementById("manualInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") handleManualSubmit();
+    });
+
+    document.getElementById("dialogCancel").addEventListener("click", () => {
+      pendingAction = null;
+      closeDialogSafe();
+    });
+
+    document.getElementById("dialogConfirm").addEventListener("click", async () => {
+      if (!pendingAction) return closeDialogSafe();
+
+      const now = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      let pulsedIndices = [];
+
+      if (pendingAction.type === "pay") {
+        const idx = pendingAction.idx;
+        if (!state.paid.includes(idx)) {
+          state.paid.push(idx);
+          state.history.push(idx);
+          state.logs.unshift(`[${now}] Confirmou ${fmtBRL(VALUES[idx])}`);
+          state.logs = state.logs.slice(0, 5);
+          pulsedIndices = [idx];
+        }
+      } else if (pendingAction.type === "manual") {
+        const { amount, indices } = pendingAction;
+        if (indices.length > 0) {
+          indices.forEach((idx) => {
+            if (!state.paid.includes(idx)) state.paid.push(idx);
+          });
+          state.history.push({ kind: "batch", indices, amount });
+          state.logs.unshift(`[${now}] Manual ${fmtBRL(amount)} (${indices.length} quad.)`);
+          pulsedIndices = indices;
+        } else {
+          state.extraSaved = Number(((state.extraSaved || 0) + amount).toFixed(2));
+          state.history.push({ kind: "extra", amount });
+          state.logs.unshift(`[${now}] Avulso ${fmtBRL(amount)}`);
+        }
+        state.logs = state.logs.slice(0, 5);
+        document.getElementById("manualInput").value = "";
+      } else if (pendingAction.type === "undo") {
+        const last = state.history.pop();
+        if (last !== undefined) {
+          if (Number.isInteger(last)) {
+            state.paid = state.paid.filter((n) => n !== last);
+            state.logs.unshift(`[${now}] Desfez ${fmtBRL(VALUES[last])}`);
+          } else if (last.kind === "batch") {
+            const removeSet = new Set(last.indices);
+            state.paid = state.paid.filter((n) => !removeSet.has(n));
+            state.logs.unshift(`[${now}] Desfez lote ${fmtBRL(last.amount)}`);
+          } else if (last.kind === "extra") {
+            state.extraSaved = Math.max(0, Number(((state.extraSaved || 0) - last.amount).toFixed(2)));
+            state.logs.unshift(`[${now}] Desfez avulso ${fmtBRL(last.amount)}`);
+          }
+          state.logs = state.logs.slice(0, 5);
+        }
+      }
+
+      pendingAction = null;
+      closeDialogSafe();
+      render();
+      pulseTiles(pulsedIndices);
+      await persistAll();
+    });
+
+    document.getElementById("minPendingBtn").addEventListener("click", () => pulseTiles([currentMinIdx]));
+    document.getElementById("maxPendingBtn").addEventListener("click", () => pulseTiles([currentMaxIdx]));
+    document.getElementById("undoBtn").addEventListener("click", () => openConfirm("undo"));
+    document.getElementById("filterAll").addEventListener("click", () => { filterMode = "all"; render(); });
+    document.getElementById("filterPending").addEventListener("click", () => { filterMode = "pending"; render(); });
+    document.getElementById("topBtn").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+
+    hydrate();
+  </script>
+</body>
+</html>
