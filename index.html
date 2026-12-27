@@ -35,7 +35,7 @@
       background: rgba(255, 255, 255, 0.97);
       backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
-      padding: 14px 16px;
+      padding: 12px 16px;
     }
     .wrap { max-width: 960px; margin: 0 auto; }
     .title-row {
@@ -126,6 +126,7 @@
       justify-content: center;
       flex-wrap: wrap;
       gap: 8px;
+      margin-bottom: 8px;
     }
     button {
       background: var(--card);
@@ -143,11 +144,43 @@
       font-weight: 600;
     }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .center-stack {
+      max-width: 340px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .stack-box {
+      border-radius: 8px;
+      padding: 7px 12px;
+      text-align: center;
+      font-size: 0.84rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+    .stack-min {
+      background: var(--min-bg);
+      border-color: var(--min-border);
+      color: #1d4ed8;
+    }
+    .stack-max {
+      background: var(--max-bg);
+      border-color: var(--max-border);
+      color: #b45309;
+    }
+    .stack-undo {
+      background: #fee2e2;
+      border-color: #dc2626;
+      color: #991b1b;
+    }
     .grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 8px;
       padding: 16px;
+      scroll-margin-top: 290px;
     }
     @media (min-width: 640px) {
       .grid { grid-template-columns: repeat(7, 1fr); }
@@ -161,6 +194,8 @@
       font-size: 0.9rem;
       font-weight: 700;
       color: var(--text);
+      scroll-margin-top: 300px;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
     .tile.min-pending {
       background: var(--min-bg);
@@ -178,37 +213,9 @@
       color: #065f46;
       cursor: not-allowed;
     }
-    .center-stack {
-      max-width: 340px;
-      margin: 8px auto 20px;
-      padding: 0 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .stack-box {
-      border-radius: 10px;
-      padding: 10px 14px;
-      text-align: center;
-      font-size: 0.9rem;
-      font-weight: 700;
-      border: 1px solid var(--border);
-    }
-    .stack-min {
-      background: var(--min-bg);
-      border-color: var(--min-border);
-      color: #1d4ed8;
-    }
-    .stack-max {
-      background: var(--max-bg);
-      border-color: var(--max-border);
-      color: #b45309;
-    }
-    .stack-undo {
-      background: #fee2e2;
-      border-color: #dc2626;
-      color: #991b1b;
-      width: 100%;
+    .tile.focus-pulse {
+      transform: scale(1.06);
+      box-shadow: 0 0 0 4px rgba(17, 24, 39, 0.28);
     }
     .panel {
       margin: 0 16px 16px;
@@ -275,17 +282,16 @@
         <button id="filterAll" class="active" type="button">Todos (317)</button>
         <button id="filterPending" type="button">Pendentes (317)</button>
       </div>
+      <div class="center-stack" aria-label="Destaques e desfazer">
+        <button id="minPendingBtn" class="stack-box stack-min" type="button" disabled>Menor pendente</button>
+        <button id="maxPendingBtn" class="stack-box stack-max" type="button" disabled>Maior pendente</button>
+        <button id="undoBtn" class="stack-box stack-undo" type="button" disabled>Desfazer último</button>
+      </div>
     </div>
   </header>
 
   <main class="wrap">
     <section id="grid" class="grid" aria-label="Grade de valores"></section>
-
-    <section class="center-stack" aria-label="Destaques e desfazer">
-      <div id="minPendingBox" class="stack-box stack-min">Menor pendente: -</div>
-      <div id="maxPendingBox" class="stack-box stack-max">Maior pendente: -</div>
-      <button id="undoBtn" class="stack-box stack-undo" type="button" disabled>Desfazer último</button>
-    </section>
 
     <footer class="panel">
       <h2>Registro de Atividades</h2>
@@ -315,6 +321,9 @@
     let state = { paid: [], history: [], logs: [], updatedAt: 0 };
     let filterMode = "all";
     let pendingAction = null;
+    let currentMinIdx = -1;
+    let currentMaxIdx = -1;
+    const tileElements = new Map();
 
     const fmtBRL = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -442,6 +451,17 @@
       return { minIdx, maxIdx };
     }
 
+    function jumpToTile(idx) {
+      if (idx < 0) return;
+      const el = tileElements.get(idx);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("focus-pulse");
+      void el.offsetWidth;
+      el.classList.add("focus-pulse");
+      setTimeout(() => el.classList.remove("focus-pulse"), 1100);
+    }
+
     function render() {
       const totalTiles = VALUES.length;
       const paidSet = new Set(state.paid);
@@ -450,6 +470,8 @@
       const left = Math.max(0, TARGET - saved);
       const pct = (saved / TARGET) * 100;
       const { minIdx, maxIdx } = getPendingExtremes(paidSet);
+      currentMinIdx = minIdx;
+      currentMaxIdx = maxIdx;
 
       document.getElementById("savedEl").textContent = fmtBRL(saved);
       document.getElementById("leftEl").textContent = fmtBRL(left);
@@ -460,10 +482,8 @@
       document.getElementById("filterAll").textContent = `Todos (${totalTiles})`;
       document.getElementById("filterPending").textContent = `Pendentes (${pendingCount})`;
 
-      document.getElementById("minPendingBox").textContent =
-        minIdx >= 0 ? `Menor pendente: ${fmtBRL(VALUES[minIdx])}` : "Menor pendente: -";
-      document.getElementById("maxPendingBox").textContent =
-        maxIdx >= 0 ? `Maior pendente: ${fmtBRL(VALUES[maxIdx])}` : "Maior pendente: -";
+      document.getElementById("minPendingBtn").disabled = minIdx < 0;
+      document.getElementById("maxPendingBtn").disabled = maxIdx < 0;
       document.getElementById("undoBtn").disabled = state.history.length === 0;
 
       document.getElementById("filterAll").classList.toggle("active", filterMode === "all");
@@ -471,6 +491,7 @@
 
       const grid = document.getElementById("grid");
       const frag = document.createDocumentFragment();
+      tileElements.clear();
 
       VALUES.forEach((val, idx) => {
         const isPaid = paidSet.has(idx);
@@ -485,6 +506,7 @@
         btn.disabled = isPaid;
         btn.textContent = fmtBRL(val);
         if (!isPaid) btn.addEventListener("click", () => openConfirm("pay", idx));
+        tileElements.set(idx, btn);
         frag.appendChild(btn);
       });
 
@@ -548,6 +570,8 @@
       await persistAll();
     });
 
+    document.getElementById("minPendingBtn").addEventListener("click", () => jumpToTile(currentMinIdx));
+    document.getElementById("maxPendingBtn").addEventListener("click", () => jumpToTile(currentMaxIdx));
     document.getElementById("undoBtn").addEventListener("click", () => openConfirm("undo"));
     document.getElementById("filterAll").addEventListener("click", () => { filterMode = "all"; render(); });
     document.getElementById("filterPending").addEventListener("click", () => { filterMode = "pending"; render(); });
