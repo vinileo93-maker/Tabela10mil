@@ -369,7 +369,7 @@
     const LEGACY_KEY = "desafio_10k_state_v1";
     const DB_NAME = "Desafio10kDB_v2";
     const STORE_NAME = "state";
-    const LONG_PRESS_MS = 3000;
+    const LONG_PRESS_MS = 500;
 
     const VALUES = Array.from({ length: 316 }, (_, i) => Number((0.10 + i * 0.20).toFixed(2))).concat(14.40);
     const TARGET = 10000;
@@ -646,7 +646,7 @@
         if (!isPaid) {
           btn.addEventListener("click", () => openConfirm("pay", idx));
         } else {
-          btn.title = "Segure por 3 segundos para cancelar a marcação";
+          btn.title = "Segure por 0,5 segundo para cancelar a marcação";
           btn.addEventListener("pointerdown", (e) => {
             if (e.pointerType === "mouse" && e.button !== 0) return;
             cancelLongPress();
