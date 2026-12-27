@@ -207,8 +207,15 @@
     }
     .tile.min-pending { background: var(--min-bg); border: 2px solid var(--min-border); color: #1d4ed8; }
     .tile.max-pending { background: var(--max-bg); border: 2px solid var(--max-border); color: #b45309; }
-    .tile.paid { background: var(--paid-bg); border-color: var(--paid-border); color: #065f46; cursor: pointer; }
+    .tile.paid {
+      background: var(--paid-bg);
+      border-color: var(--paid-border);
+      color: #065f46;
+      cursor: pointer;
+      touch-action: pan-y;
+    }
     .tile.paid.long-press-armed {
+      transition: none;
       transform: scale(0.95);
       box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.5);
       border-color: #dc2626;
@@ -325,7 +332,7 @@
     const DB_NAME = "Desafio10kDB_v2";
     const STORE_NAME = "state";
     const LONG_PRESS_MS = 300;
-    const MOVE_TOLERANCE_PX = 36;
+    const MOVE_TOLERANCE_PX = 18;
 
     const VALUES = Array.from({ length: 316 }, (_, i) => Number((0.10 + i * 0.20).toFixed(2))).concat(14.40);
     const TARGET = 10000;
@@ -336,7 +343,8 @@
     let currentMinIdx = -1;
     let currentMaxIdx = -1;
     let activeLongPress = null;
-    let suppressNextClick = false;
+    let suppressNextClickUntil = 0;
+    let touchGuardUntil = 0;
     const tileElements = new Map();
 
     const fmtBRL = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -518,6 +526,27 @@
       activeLongPress = null;
     }
 
+    function startLongPress(idx, btn, clientX, clientY, source) {
+      if (source === "mouse" && Date.now() < touchGuardUntil) return;
+      if (source === "touch") touchGuardUntil = Date.now() + 700;
+      cancelLongPress();
+      btn.classList.add("long-press-armed");
+      const timerId = setTimeout(() => {
+        activeLongPress = null;
+        btn.classList.remove("long-press-armed");
+        suppressNextClickUntil = Date.now() + 900;
+        openConfirm("unpay", idx);
+      }, LONG_PRESS_MS);
+      activeLongPress = { idx, el: btn, timerId, startX: clientX, startY: clientY };
+    }
+
+    function checkLongPressMove(idx, clientX, clientY) {
+      if (!activeLongPress || activeLongPress.idx !== idx) return;
+      if (Math.hypot(clientX - activeLongPress.startX, clientY - activeLongPress.startY) > MOVE_TOLERANCE_PX) {
+        cancelLongPress();
+      }
+    }
+
     function openDialogSafe() {
       cancelLongPress();
       const dlg = document.getElementById("confirmDialog");
@@ -580,32 +609,41 @@
         } else {
           btn.title = "Segure por 0,3 segundo para cancelar a marcação";
           btn.addEventListener("contextmenu", (e) => e.preventDefault());
-          btn.addEventListener("pointerdown", (e) => {
-            if (e.pointerType === "mouse" && e.button !== 0) return;
-            cancelLongPress();
-            btn.classList.add("long-press-armed");
-            const startX = e.clientX, startY = e.clientY;
-            const timerId = setTimeout(() => {
-              activeLongPress = null;
-              btn.classList.remove("long-press-armed");
-              suppressNextClick = true;
-              openConfirm("unpay", idx);
-            }, LONG_PRESS_MS);
-            activeLongPress = { idx, el: btn, timerId, startX, startY };
+
+          btn.addEventListener("touchstart", (e) => {
+            const t = e.touches && e.touches[0];
+            if (!t) return;
+            startLongPress(idx, btn, t.clientX, t.clientY, "touch");
+          }, { passive: true });
+          btn.addEventListener("touchmove", (e) => {
+            const t = e.touches && e.touches[0];
+            if (!t) return;
+            checkLongPressMove(idx, t.clientX, t.clientY);
+          }, { passive: true });
+          ["touchend", "touchcancel"].forEach((evt) => {
+            btn.addEventListener(evt, () => {
+              if (activeLongPress && activeLongPress.idx === idx) cancelLongPress();
+            }, { passive: true });
           });
-          btn.addEventListener("pointermove", (e) => {
-            if (!activeLongPress || activeLongPress.idx !== idx) return;
-            if (Math.hypot(e.clientX - activeLongPress.startX, e.clientY - activeLongPress.startY) > MOVE_TOLERANCE_PX) {
-              cancelLongPress();
-            }
+
+          btn.addEventListener("mousedown", (e) => {
+            if (e.button !== 0) return;
+            startLongPress(idx, btn, e.clientX, e.clientY, "mouse");
           });
-          ["pointerup", "pointerleave", "pointercancel"].forEach((evt) => {
+          btn.addEventListener("mousemove", (e) => {
+            checkLongPressMove(idx, e.clientX, e.clientY);
+          });
+          ["mouseup", "mouseleave"].forEach((evt) => {
             btn.addEventListener(evt, () => {
               if (activeLongPress && activeLongPress.idx === idx) cancelLongPress();
             });
           });
+
           btn.addEventListener("click", (e) => {
-            if (suppressNextClick) { suppressNextClick = false; e.preventDefault(); }
+            if (Date.now() < suppressNextClickUntil) {
+              suppressNextClickUntil = 0;
+              e.preventDefault();
+            }
           });
         }
 
@@ -740,6 +778,7 @@
       persistAll();
     });
 
+    window.addEventListener("scroll", () => cancelLongPress(), { passive: true });
     document.getElementById("minPendingBtn").addEventListener("click", () => pulseTiles([currentMinIdx]));
     document.getElementById("maxPendingBtn").addEventListener("click", () => pulseTiles([currentMaxIdx]));
     document.getElementById("undoBtn").addEventListener("click", () => openConfirm("undo"));
