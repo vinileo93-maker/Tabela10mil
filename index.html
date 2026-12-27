@@ -133,7 +133,8 @@
       padding: 8px 10px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      font-size: 0.9rem;
+      font-size: 0.95rem;
+      font-variant-numeric: tabular-nums;
     }
     .manual-box button {
       background: var(--accent-dark);
@@ -318,7 +319,7 @@
       <div class="bar"><div id="barEl"></div></div>
 
       <div class="manual-box" aria-label="Adicionar valor manual">
-        <input id="manualInput" type="text" inputmode="decimal" placeholder="Digite o valor (ex: 15,50)" aria-label="Valor em reais" />
+        <input id="manualInput" type="text" inputmode="numeric" placeholder="0,00" aria-label="Valor em reais" />
         <button id="manualBtn" type="button">Confirmar</button>
       </div>
       <div id="manualFeedback" class="feedback" role="status" aria-live="polite"></div>
@@ -373,16 +374,20 @@
 
     const fmtBRL = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+    function formatCentsMask(rawText) {
+      const digits = String(rawText || "").replace(/\D/g, "");
+      if (!digits) return "";
+      const cents = Number(digits);
+      return (cents / 100).toLocaleString("pt-BR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
     function parseBRLInput(rawText) {
-      let s = String(rawText || "").trim().replace(/\s+/g, "").replace(/^R\$/i, "");
-      if (!s) return NaN;
-      if (s.includes(",") && s.includes(".")) {
-        s = s.replace(/\./g, "").replace(",", ".");
-      } else if (s.includes(",")) {
-        s = s.replace(",", ".");
-      }
-      const n = Number(s);
-      return Number.isFinite(n) ? n : NaN;
+      const digits = String(rawText || "").replace(/\D/g, "");
+      if (!digits) return NaN;
+      return Number(digits) / 100;
     }
 
     function normalizeState(raw) {
@@ -670,7 +675,7 @@
       const feedback = document.getElementById("manualFeedback");
       const amount = parseBRLInput(input.value);
       if (!Number.isFinite(amount) || amount <= 0) {
-        feedback.textContent = "Digite um valor maior que zero (ex: 15,50).";
+        feedback.textContent = "Digite um valor maior que zero.";
         input.focus();
         return;
       }
@@ -681,8 +686,18 @@
       openConfirm("manual", { amount: rounded, indices });
     }
 
+    const manualInputEl = document.getElementById("manualInput");
+    manualInputEl.addEventListener("input", () => {
+      const formatted = formatCentsMask(manualInputEl.value);
+      manualInputEl.value = formatted;
+      requestAnimationFrame(() => {
+        const len = manualInputEl.value.length;
+        manualInputEl.setSelectionRange(len, len);
+      });
+    });
+
     document.getElementById("manualBtn").addEventListener("click", handleManualSubmit);
-    document.getElementById("manualInput").addEventListener("keydown", (e) => {
+    manualInputEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter") handleManualSubmit();
     });
 
@@ -721,7 +736,7 @@
           state.logs.unshift(`[${now}] Avulso ${fmtBRL(amount)}`);
         }
         state.logs = state.logs.slice(0, 5);
-        document.getElementById("manualInput").value = "";
+        manualInputEl.value = "";
       } else if (pendingAction.type === "undo") {
         const last = state.history.pop();
         if (last !== undefined) {
