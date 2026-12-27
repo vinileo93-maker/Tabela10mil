@@ -121,6 +121,27 @@
       background: linear-gradient(90deg, var(--accent-dark), var(--accent));
       transition: width 0.25s ease;
     }
+    .manual-box {
+      display: flex;
+      gap: 8px;
+      max-width: 340px;
+      margin: 0 auto 10px;
+    }
+    .manual-box input {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .manual-box button {
+      background: var(--accent-dark);
+      color: #ffffff;
+      border-color: var(--accent-dark);
+      font-weight: 700;
+      white-space: nowrap;
+    }
     .toolbar {
       display: flex;
       justify-content: center;
@@ -193,7 +214,7 @@
       font-size: 0.9rem;
       font-weight: 700;
       color: var(--text);
-      scroll-margin-top: 320px;
+      scroll-margin-top: 380px;
       transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
     .tile.min-pending {
@@ -277,6 +298,12 @@
         <span id="pctEl">0,0%</span>
       </div>
       <div class="bar"><div id="barEl"></div></div>
+
+      <div class="manual-box" aria-label="Adicionar valor manual">
+        <input id="manualInput" type="text" inputmode="decimal" placeholder="Ex: 15,50 ou 100" aria-label="Valor em reais" />
+        <button id="manualBtn" type="button">Confirmar valor</button>
+      </div>
+
       <div class="toolbar">
         <button id="filterAll" class="active" type="button">Todos</button>
         <button id="filterPending" type="button">Pendentes</button>
@@ -302,7 +329,7 @@
 
   <dialog id="confirmDialog">
     <h3 id="dialogTitle" style="margin:0 0 8px;">Confirmar</h3>
-    <p id="dialogText" style="margin:0;color:#374151;font-size:0.92rem;"></p>
+    <p id="dialogText" style="margin:0;color:#374151;font-size:0.92rem;white-space:pre-line;"></p>
     <div class="dialog-actions">
       <button id="dialogCancel" type="button">Cancelar</button>
       <button id="dialogConfirm" class="btn-confirm" type="button">Confirmar</button>
@@ -317,7 +344,7 @@
     const VALUES = Array.from({ length: 316 }, (_, i) => Number((0.10 + i * 0.20).toFixed(2))).concat(14.40);
     const TARGET = 10000;
 
-    let state = { paid: [], history: [], logs: [], updatedAt: 0 };
+    let state = { paid: [], history: [], extraSaved: 0, logs: [], updatedAt: 0 };
     let filterMode = "all";
     let pendingAction = null;
     let currentMinIdx = -1;
@@ -332,11 +359,19 @@
         ? [...new Set(raw.paid.filter((n) => Number.isInteger(n) && n >= 0 && n < VALUES.length))]
         : [];
       const history = Array.isArray(raw.history)
-        ? raw.history.filter((n) => Number.isInteger(n) && paid.includes(n))
+        ? raw.history.filter((entry) => {
+            if (Number.isInteger(entry)) return paid.includes(entry);
+            if (entry && typeof entry === "object") {
+              if (entry.kind === "batch" && Array.isArray(entry.indices)) return entry.indices.length > 0;
+              if (entry.kind === "extra" && Number(entry.amount) > 0) return true;
+            }
+            return false;
+          })
         : [];
+      const extraSaved = Math.max(0, Number(raw.extraSaved) || 0);
       const logs = Array.isArray(raw.logs) ? raw.logs.slice(0, 5) : [];
       const updatedAt = Number(raw.updatedAt) || 0;
-      return { paid, history, logs, updatedAt };
+      return { paid, history, extraSaved, logs, updatedAt };
     }
 
     function readHashState() {
@@ -415,7 +450,7 @@
 
     function pickBestSnapshot(list) {
       const valid = list.filter(Boolean);
-      if (!valid.length) return { paid: [], history: [], logs: [], updatedAt: 0 };
+      if (!valid.length) return { paid: [], history: [], extraSaved: 0, logs: [], updatedAt: 0 };
       valid.sort((a, b) => (b.updatedAt - a.updatedAt) || (b.paid.length - a.paid.length));
       return valid[0];
     }
@@ -437,6 +472,57 @@
         await readIDBState()
       ]);
       render();
+    }
+
+    function findExactCombination(targetAmount, paidSet) {
+      const targetCents = Math.round(targetAmount * 100);
+      if (targetCents <= 0) return [];
+
+      // Pendentes ordenados do maior para o menor para usar menos quadrados
+      const candidates = [];
+      for (let i = 0; i < VALUES.length; i++) {
+        if (!paidSet.has(i)) {
+          const cents = Math.round(VALUES[i] * 100);
+          if (cents <= targetCents) candidates.push({ idx: i, cents });
+        }
+      }
+      candidates.sort((a, b) => b.cents - a.cents);
+
+      // 1) Tenta guloso primeiro (muito rápido para maioria dos casos)
+      let rem = targetCents;
+      const greedy = [];
+      for (const c of candidates) {
+        if (c.cents <= rem) {
+          greedy.push(c.idx);
+          rem -= c.cents;
+          if (rem === 0) return greedy;
+        }
+      }
+
+      // 2) Backtracking limitado para encontrar combinação exata
+      let found = null;
+      let steps = 0;
+      const maxSteps = 20000;
+      const path = [];
+
+      function dfs(start, remaining) {
+        if (found || ++steps > maxSteps) return;
+        if (remaining === 0) {
+          found = [...path];
+          return;
+        }
+        for (let i = start; i < candidates.length; i++) {
+          const c = candidates[i];
+          if (c.cents > remaining) continue;
+          path.push(c.idx);
+          dfs(i + 1, remaining - c.cents);
+          path.pop();
+          if (found) return;
+        }
+      }
+
+      dfs(0, targetCents);
+      return found || [];
     }
 
     function getPendingExtremes(paidSet) {
@@ -465,7 +551,8 @@
       const totalTiles = VALUES.length;
       const paidSet = new Set(state.paid);
       const pendingCount = totalTiles - state.paid.length;
-      const saved = state.paid.reduce((acc, idx) => acc + VALUES[idx], 0);
+      const tilesSaved = state.paid.reduce((acc, idx) => acc + VALUES[idx], 0);
+      const saved = Number((tilesSaved + (state.extraSaved || 0)).toFixed(2));
       const left = Math.max(0, TARGET - saved);
       const pct = (saved / TARGET) * 100;
       const { minIdx, maxIdx } = getPendingExtremes(paidSet);
@@ -512,77 +599,4 @@
       grid.replaceChildren(frag);
 
       const logList = document.getElementById("logList");
-      logList.innerHTML = state.logs.length
-        ? state.logs.slice(0, 5).map((item) => `<li>${item}</li>`).join("")
-        : "<li>Nenhuma atividade registrada ainda.</li>";
-    }
-
-    function openConfirm(type, idx = null) {
-      const dlg = document.getElementById("confirmDialog");
-      const title = document.getElementById("dialogTitle");
-      const text = document.getElementById("dialogText");
-
-      if (type === "pay") {
-        pendingAction = { type: "pay", idx };
-        title.textContent = "Confirmar depósito";
-        text.textContent = `Confirmar e bloquear o valor ${fmtBRL(VALUES[idx])}?`;
-      } else {
-        const lastIdx = state.history[state.history.length - 1];
-        if (lastIdx === undefined) return;
-        pendingAction = { type: "undo", idx: lastIdx };
-        title.textContent = "Desfazer último";
-        text.textContent = `Desfazer o último valor marcado (${fmtBRL(VALUES[lastIdx])})?`;
-      }
-      dlg.showModal();
-    }
-
-    document.getElementById("dialogCancel").addEventListener("click", () => {
-      pendingAction = null;
-      document.getElementById("confirmDialog").close();
-    });
-
-    document.getElementById("dialogConfirm").addEventListener("click", async () => {
-      const dlg = document.getElementById("confirmDialog");
-      if (!pendingAction) return dlg.close();
-
-      const now = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      if (pendingAction.type === "pay") {
-        const idx = pendingAction.idx;
-        if (!state.paid.includes(idx)) {
-          state.paid.push(idx);
-          state.history.push(idx);
-          state.logs.unshift(`[${now}] Confirmou ${fmtBRL(VALUES[idx])}`);
-          state.logs = state.logs.slice(0, 5);
-        }
-      } else if (pendingAction.type === "undo") {
-        const lastIdx = state.history.pop();
-        if (lastIdx !== undefined) {
-          state.paid = state.paid.filter((n) => n !== lastIdx);
-          state.logs.unshift(`[${now}] Desfez ${fmtBRL(VALUES[lastIdx])}`);
-          state.logs = state.logs.slice(0, 5);
-        }
-      }
-
-      pendingAction = null;
-      dlg.close();
-      render();
-      await persistAll();
-    });
-
-    document.getElementById("minPendingBtn").addEventListener("click", () => jumpToTile(currentMinIdx));
-    document.getElementById("maxPendingBtn").addEventListener("click", () => jumpToTile(currentMaxIdx));
-    document.getElementById("undoBtn").addEventListener("click", () => openConfirm("undo"));
-    document.getElementById("filterAll").addEventListener("click", () => { filterMode = "all"; render(); });
-    document.getElementById("filterPending").addEventListener("click", () => { filterMode = "pending"; render(); });
-    document.getElementById("topBtn").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
-
-    window.addEventListener("pageshow", hydrate);
-    window.addEventListener("popstate", hydrate);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") hydrate();
-    });
-
-    hydrate();
-  </script>
-</body>
-</html>
+      logList.innerHTML
