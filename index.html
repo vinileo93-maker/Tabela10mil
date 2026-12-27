@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Desafio dos R$ 10.000,00</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #0b1220;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #10b981;
+      --accent-dark: #059669;
+      --border: #334155;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 84px;
+    }
+    .sticky-top {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 16px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    h1 { margin: 0 0 10px; font-size: 1.25rem; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .stat small { color: var(--muted); display: block; font-size: 0.72rem; }
+    .stat strong { font-size: 0.98rem; }
+    .bar {
+      width: 100%;
+      height: 10px;
+      background: var(--card-2);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .bar > div {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-dark), var(--accent));
+      transition: width 0.25s ease;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    button, .btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-danger { border-color: #7f1d1d; color: #fca5a5; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      padding: 16px;
+    }
+    @media (min-width: 640px) {
+      .grid { grid-template-columns: repeat(7, 1fr); }
+    }
+    .tile {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 6px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .tile .idx { font-size: 0.68rem; color: var(--muted); }
+    .tile .val { font-size: 0.88rem; font-weight: 700; }
+    .tile.paid {
+      background: #064e3b;
+      border-color: var(--accent);
+      color: #ecfdf5;
+      cursor: not-allowed;
+    }
+    .tile.paid .idx { color: #a7f3d0; }
+    .panel {
+      margin: 0 16px 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .panel h2 { margin: 0 0 8px; font-size: 1rem; }
+    .log { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; color: var(--muted); }
+    .log li { padding: 4px 0; border-bottom: 1px solid rgba(148,163,184,0.12); }
+    .backup-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      margin-top: 8px;
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 0.78rem;
+    }
+    .status { font-size: 0.78rem; color: var(--muted); margin-top: 8px; }
+    .top-btn {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 30;
+      border-radius: 999px;
+      padding: 10px 14px;
+      background: var(--accent-dark);
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+    dialog {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      max-width: 360px;
+      width: calc(100% - 32px);
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .btn-confirm { background: var(--accent-dark); border-color: var(--accent); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header class="sticky-top">
+    <div class="wrap">
+      <h1>Desafio dos R$ 10.000,00 (317 quadrados)</h1>
+      <div class="stats">
+        <div class="stat"><small>Guardado</small><strong id="savedEl">R$ 0,00</strong></div>
+        <div class="stat"><small>Falta</small><strong id="leftEl">R$ 10.000,00</strong></div>
+        <div class="stat"><small>Progresso</small><strong id="pctEl">0,0% (0/317)</strong></div>
+      </div>
+      <div class="bar"><div id="barEl"></div></div>
+      <div class="toolbar">
+        <button id="filterAll" type="button">Todos</button>
+        <button id="filterPending" type="button">Pendentes</button>
+        <button id="filterPaid" type="button">Pagos</button>
+        <button id="undoBtn" class="btn-danger" type="button" disabled>Desfazer último</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="grid" class="grid" aria-label="Grade de quadrados"></section>
+
+    <section class="panel">
+      <h2>Registro de Atividades (últimas 5)</h2>
+      <ul id="logList" class="log"></ul>
+
+      <div class="backup-row">
+        <button id="exportBtn" type="button">Exportar JSON</button>
+        <button id="copyBtn" type="button">Copiar backup</button>
+        <button id="importBtn" type="button">Importar JSON</button>
+      </div>
+      <textarea id="backupBox" placeholder="Cole ou veja aqui o backup JSON do seu desafio..."></textarea>
+      <div id="statusEl" class="status">Persistência pronta.</div>
+    </section>
+  </main>
+
+  <button id="topBtn" class="top-btn" type="button" aria-label="Voltar ao topo">↑ Topo</button>
+
+  <dialog id="confirmDialog">
+    <h3 id="dialogTitle" style="margin:0 0 8px;">Confirmar</h3>
+    <p id="dialogText" style="margin:0;color:#cbd5e1;font-size:0.92rem;"></p>
+    <div class="dialog-actions">
+      <button id="dialogCancel" type="button">Cancelar</button>
+      <button id="dialogConfirm" class="btn-confirm" type="button">Confirmar</button>
+    </div>
+  </dialog>
+
+  <script>
+    const STORAGE_KEY = "desafio_10k_state_v1";
+    const DB_NAME = "Desafio10kDB";
+    const STORE_NAME = "state";
+
+    const VALUES = Array.from({ length: 316 }, (_, i) => Number((0.10 + i * 0.20).toFixed(2))).concat(14.40);
+    const TARGET = 10000;
+
+    let state = {
+      paid: [],
+      history: [],
+      logs: [],
+      updatedAt: 0
+    };
+    let filterMode = "all";
+    let pendingAction = null;
+
+    const fmtBRL = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+    function normalizeState(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const paid = Array.isArray(raw.paid)
+        ? [...new Set(raw.paid.filter((n) => Number.isInteger(n) && n >= 0 && n < VALUES.length))]
+        : [];
+      const history = Array.isArray(raw.history)
+        ? raw.history.filter((n) => Number.isInteger(n) && paid.includes(n))
+        : [];
+      const logs = Array.isArray(raw.logs) ? raw.logs.slice(0, 5) : [];
+      const updatedAt = Number(raw.updatedAt) || 0;
+      return { paid, history, logs, updatedAt };
+    }
+
+    function readHashState() {
+      try {
+        const h = location.hash || "";
+        const m = h.match(/d10k=([^&]+)/);
+        if (!m) return null;
+        const json = decodeURIComponent(escape(atob(m[1])));
+        return normalizeState(JSON.parse(json));
+      } catch {
+        return null;
+      }
+    }
+
+    function writeHashState(snap) {
+      try {
+        const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(snap))));
+        if (b64.length < 28000) {
+          history.replaceState(null, "", "#d10k=" + b64);
+        }
+      } catch {}
+    }
+
+    function readWindowNameState() {
+      try {
+        if (!window.name || !window.name.startsWith("D10K:")) return null;
+        return normalizeState(JSON.parse(window.name.slice(5)));
+      } catch {
+        return null;
+      }
+    }
+
+    function writeWindowNameState(snap) {
+      try {
+        window.name = "D10K:" + JSON.stringify(snap);
+      } catch {}
+    }
+
+    function readLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? normalizeState(JSON.parse(raw)) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function writeLocalState(snap) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        if (!("indexedDB" in window)) return reject(new Error("no idb"));
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function readIDBState() {
+      try {
+        const db = await openDB();
+        return await new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const req = tx.objectStore(STORE_NAME).get("current");
+          req.onsuccess = () => resolve(normalizeState(req.result));
+          req.onerror = () => resolve(null);
+        });
+      } catch {
+        return null;
+      }
+    }
+
+    async function writeIDBState(snap) {
+      try {
+        const db = await openDB();
+        await new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          tx.objectStore(STORE_NAME).put(snap, "current");
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch {}
+    }
+
+    function pickBestSnapshot(list) {
+      const valid = list.filter(Boolean);
+      if (!valid.length) return { paid: [], history: [], logs: [], updatedAt: 0 };
+      valid.sort((a, b) => (b.updatedAt - a.updatedAt) || (b.paid.length - a.paid.length));
+      return valid[0];
+    }
+
+    async function persistAll() {
+      state.updatedAt = Date.now();
+      const snap = normalizeState(state);
+      const lsOk = writeLocalState(snap);
+      writeWindowNameState(snap);
+      writeHashState(snap);
+      await writeIDBState(snap);
+      document.getElementById("statusEl").textContent =
+        lsOk ? "Salvo localmente (localStorage + IndexedDB + backup)." : "Salvo em memória/backup (localStorage restrito).";
+    }
+
+    async function hydrate() {
+      const candidates = [
+        readLocalState(),
+        readWindowNameState(),
+        readHashState(),
+        await readIDBState()
+      ];
+      state = pickBestSnapshot(candidates);
+      render();
+    }
+
+    function render() {
+      const paidSet = new Set(state.paid);
+      const saved = state.paid.reduce((acc, idx) => acc + VALUES[idx], 0);
+      const left = Math.max(0, TARGET - saved);
+      const pct = (saved / TARGET) * 100;
+
+      document.getElementById("savedEl").textContent = fmtBRL(saved);
+      document.getElementById("leftEl").textContent = fmtBRL(left);
+      document.getElementById("pctEl").textContent = `${pct.toFixed(1).replace(".", ",")}% (${state.paid.length}/317)`;
+      document.getElementById("barEl").style.width = `${Math.min(100, pct)}%`;
+      document.getElementById("undoBtn").disabled = state.history.length === 0;
+
+      const grid = document.getElementById("grid");
+      const frag = document.createDocumentFragment();
+
+      VALUES.forEach((val, idx) => {
+        const isPaid = paidSet.has(idx);
+        if (filterMode === "pending" && isPaid) return;
+        if (filterMode === "paid" && !isPaid) return;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tile" + (isPaid ? " paid" : "");
+        btn.disabled = isPaid;
+        btn.setAttribute("aria-disabled", String(isPaid));
+        btn.innerHTML = `<span class="idx">#${idx + 1}</span><span class="val">${fmtBRL(val)}</span>`;
+        if (!isPaid) {
+          btn.addEventListener("click", () => openConfirm("pay", idx));
+        }
+        frag.appendChild(btn);
+      });
+
+      grid.replaceChildren(frag);
+
+      const logList = document.getElementById("logList");
+      if (!state.logs.length) {
+        logList.innerHTML = "<li>Nenhuma atividade registrada ainda.</li>";
+      } else {
+        logList.innerHTML = state.logs.slice(0, 5).map((item) => `<li>${item}</li>`).join("");
+      }
+    }
+
+    function openConfirm(type, idx = null) {
+      const dlg = document.getElementById("confirmDialog");
+      const title = document.getElementById("dialogTitle");
+      const text = document.getElementById("dialogText");
+
+      if (type === "pay") {
+        pendingAction = { type: "pay", idx };
+        title.textContent = "Confirmar depósito";
+        text.textContent = `Marcar e travar o quadrado #${idx + 1} (${fmtBRL(VALUES[idx])}) como pago?`;
+      } else {
+        const lastIdx = state.history[state.history.length - 1];
+        if (lastIdx === undefined) return;
+        pendingAction = { type: "undo", idx: lastIdx };
+        title.textContent = "Desfazer último";
+        text.textContent = `Desmarcar o último quadrado pago: #${lastIdx + 1} (${fmtBRL(VALUES[lastIdx])})?`;
+      }
+      dlg.showModal();
+    }
+
+    document.getElementById("dialogCancel").addEventListener("click", () => {
+      pendingAction = null;
+      document.getElementById("confirmDialog").close();
+    });
+
+    document.getElementById("dialogConfirm").addEventListener("click", async () => {
+      const dlg = document.getElementById("confirmDialog");
+      if (!pendingAction) return dlg.close();
+
+      const now = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      if (pendingAction.type === "pay") {
+        const idx = pendingAction.idx;
+        if (!state.paid.includes(idx)) {
+          state.paid.push(idx);
+          state.history.push(idx);
+          state.logs.unshift(`[${now}] Pagou #${idx + 1} (${fmtBRL(VALUES[idx])})`);
+          state.logs = state.logs.slice(0, 5);
+        }
+      } else if (pendingAction.type === "undo") {
+        const lastIdx = state.history.pop();
+        if (lastIdx !== undefined) {
+          state.paid = state.paid.filter((n) => n !== lastIdx);
+          state.logs.unshift(`[${now}] Desfez #${lastIdx + 1} (${fmtBRL(VALUES[lastIdx])})`);
+          state.logs = state.logs.slice(0, 5);
+        }
+      }
+
+      pendingAction = null;
+      dlg.close();
+      render();
+      await persistAll();
+    });
+
+    document.getElementById("undoBtn").addEventListener("click", () => openConfirm("undo"));
+    document.getElementById("filterAll").addEventListener("click", () => { filterMode = "all"; render(); });
+    document.getElementById("filterPending").addEventListener("click", () => { filterMode = "pending"; render(); });
+    document.getElementById("filterPaid").addEventListener("click", () => { filterMode = "paid"; render(); });
+    document.getElementById("topBtn").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const json = JSON.stringify(state, null, 2);
+      document.getElementById("backupBox").value = json;
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "desafio-10k-backup.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      const json = JSON.stringify(state);
+      document.getElementById("backupBox").value = json;
+      try {
+        await navigator.clipboard.writeText(json);
+        document.getElementById("statusEl").textContent = "Backup JSON copiado.";
+      } catch {
+        document.getElementById("statusEl").textContent = "Backup exibido na caixa de texto.";
+      }
+    });
+
+    document.getElementById("importBtn").addEventListener("click", async () => {
+      try {
+        const parsed = normalizeState(JSON.parse(document.getElementById("backupBox").value));
+        if (!parsed) throw new Error("inválido");
+        parsed.updatedAt = Date.now();
+        state = parsed;
+        render();
+        await persistAll();
+        document.getElementById("statusEl").textContent = "Backup importado com sucesso.";
+      } catch {
+        document.getElementById("statusEl").textContent = "JSON inválido. Verifique o conteúdo colado.";
+      }
+    });
+
+    window.addEventListener("pageshow", () => { hydrate(); });
+    window.addEventListener("popstate", () => { hydrate(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") hydrate();
+    });
+
+    hydrate();
+  </script>
+</body>
+</html>
