@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Desafio dos R$ 10.000,00</title>
+  <title>Desafio dos $10.000</title>
   <style>
     :root {
       --bg: #ffffff;
@@ -38,7 +38,37 @@
       padding: 14px 16px;
     }
     .wrap { max-width: 960px; margin: 0 auto; }
-    h1 { margin: 0 0 10px; font-size: 1.25rem; text-align: center; }
+    .title-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin: 0 0 10px;
+    }
+    .money-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: #16a34a;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .money-circle {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 2px solid #ffffff;
+      color: #ffffff;
+      font-size: 0.95rem;
+      font-weight: 800;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    h1 { margin: 0; font-size: 1.25rem; text-align: center; }
     .stats {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -46,14 +76,28 @@
       margin-bottom: 10px;
     }
     .stat {
-      background: var(--card);
-      border: 1px solid var(--border);
       border-radius: 10px;
       padding: 8px 10px;
       text-align: center;
+      border: 1px solid var(--border);
     }
-    .stat small { color: var(--muted); display: block; font-size: 0.72rem; }
+    .stat small { display: block; font-size: 0.72rem; opacity: 0.9; }
     .stat strong { font-size: 0.98rem; }
+    .stat-saved {
+      background: #dcfce7;
+      border-color: #86efac;
+      color: #14532d;
+    }
+    .stat-left {
+      background: #f3f4f6;
+      border-color: #d1d5db;
+      color: #374151;
+    }
+    .stat-squares {
+      background: #f3e8ff;
+      border-color: #d8b4fe;
+      color: #581c87;
+    }
     .goal-label {
       display: flex;
       justify-content: space-between;
@@ -211,11 +255,16 @@
 <body>
   <header class="sticky-top">
     <div class="wrap">
-      <h1>Desafio dos R$ 10.000,00</h1>
+      <div class="title-row">
+        <span class="money-badge" aria-hidden="true">
+          <span class="money-circle">$</span>
+        </span>
+        <h1>Desafio dos $10.000</h1>
+      </div>
       <div class="stats">
-        <div class="stat"><small>Guardado</small><strong id="savedEl">R$ 0,00</strong></div>
-        <div class="stat"><small>Falta</small><strong id="leftEl">R$ 10.000,00</strong></div>
-        <div class="stat"><small>Quadrados</small><strong id="squaresEl">0/317</strong></div>
+        <div class="stat stat-saved"><small>Guardado</small><strong id="savedEl">R$ 0,00</strong></div>
+        <div class="stat stat-left"><small>Falta ($10.000)</small><strong id="leftEl">R$ 10.000,00</strong></div>
+        <div class="stat stat-squares"><small>Quadrados</small><strong id="squaresEl">0/317</strong></div>
       </div>
       <div class="goal-label">
         <span>Progresso da meta</span>
@@ -223,8 +272,8 @@
       </div>
       <div class="bar"><div id="barEl"></div></div>
       <div class="toolbar">
-        <button id="filterAll" class="active" type="button">Todos</button>
-        <button id="filterPending" type="button">Pendentes</button>
+        <button id="filterAll" class="active" type="button">Todos (317)</button>
+        <button id="filterPending" type="button">Pendentes (317)</button>
       </div>
     </div>
   </header>
@@ -394,7 +443,9 @@
     }
 
     function render() {
+      const totalTiles = VALUES.length;
       const paidSet = new Set(state.paid);
+      const pendingCount = totalTiles - state.paid.length;
       const saved = state.paid.reduce((acc, idx) => acc + VALUES[idx], 0);
       const left = Math.max(0, TARGET - saved);
       const pct = (saved / TARGET) * 100;
@@ -402,9 +453,12 @@
 
       document.getElementById("savedEl").textContent = fmtBRL(saved);
       document.getElementById("leftEl").textContent = fmtBRL(left);
-      document.getElementById("squaresEl").textContent = `${state.paid.length}/317`;
+      document.getElementById("squaresEl").textContent = `${state.paid.length}/${totalTiles}`;
       document.getElementById("pctEl").textContent = `${pct.toFixed(1).replace(".", ",")}%`;
       document.getElementById("barEl").style.width = `${Math.min(100, pct)}%`;
+
+      document.getElementById("filterAll").textContent = `Todos (${totalTiles})`;
+      document.getElementById("filterPending").textContent = `Pendentes (${pendingCount})`;
 
       document.getElementById("minPendingBox").textContent =
         minIdx >= 0 ? `Menor pendente: ${fmtBRL(VALUES[minIdx])}` : "Menor pendente: -";
