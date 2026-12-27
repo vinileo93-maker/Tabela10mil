@@ -123,6 +123,13 @@
       font-size: 0.95rem;
       font-variant-numeric: tabular-nums;
     }
+    .manual-box input::placeholder {
+      color: #9ca3af;
+      opacity: 0.55;
+      font-size: 0.84rem;
+      font-weight: 400;
+      letter-spacing: 0.01em;
+    }
     .manual-box button {
       background: var(--accent-dark);
       color: #ffffff;
@@ -281,7 +288,7 @@
     <div class="wrap">
       <div class="title-row">
         <span class="money-badge" aria-hidden="true"><span class="money-circle">$</span></span>
-        <h1>Desafio dos $10.000 — v2</h1>
+        <h1>Desafio dos $10.000</h1>
       </div>
       <div class="stats">
         <div class="stat stat-saved"><small>Guardado</small><strong id="savedEl">R$ 0,00</strong></div>
@@ -291,7 +298,7 @@
       <div class="goal-label"><span>Progresso da meta</span><span id="pctEl">0,0%</span></div>
       <div class="bar"><div id="barEl"></div></div>
       <div class="manual-box" aria-label="Adicionar valor manual">
-        <input id="manualInput" type="text" inputmode="numeric" placeholder="0,00" aria-label="Valor em reais" />
+        <input id="manualInput" type="text" inputmode="numeric" placeholder="digite um valor aqui 0,00" aria-label="Valor em reais" />
         <button id="manualBtn" type="button">Confirmar</button>
       </div>
       <div id="manualFeedback" class="feedback" role="status" aria-live="polite"></div>
