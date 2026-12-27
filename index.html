@@ -224,10 +224,11 @@
       font-weight: 700;
       color: var(--text);
       scroll-margin-top: 400px;
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
       user-select: none;
       -webkit-user-select: none;
-      touch-action: manipulation;
+      -webkit-touch-callout: none;
+      touch-action: pan-y;
     }
     .tile.min-pending {
       background: var(--min-bg);
@@ -246,8 +247,8 @@
       cursor: pointer;
     }
     .tile.paid.long-press-armed {
-      transform: scale(0.96);
-      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.45);
+      transform: scale(0.95);
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.5);
       border-color: #dc2626;
     }
     .tile.focus-pulse {
@@ -370,6 +371,7 @@
     const DB_NAME = "Desafio10kDB_v2";
     const STORE_NAME = "state";
     const LONG_PRESS_MS = 500;
+    const MOVE_TOLERANCE_PX = 24;
 
     const VALUES = Array.from({ length: 316 }, (_, i) => Number((0.10 + i * 0.20).toFixed(2))).concat(14.40);
     const TARGET = 10000;
@@ -576,6 +578,26 @@
       activeLongPress = null;
     }
 
+    function startLongPress(idx, btn, clientX, clientY) {
+      if (activeLongPress && activeLongPress.idx === idx) return;
+      cancelLongPress();
+      btn.classList.add("long-press-armed");
+      const timerId = setTimeout(() => {
+        activeLongPress = null;
+        btn.classList.remove("long-press-armed");
+        suppressNextClick = true;
+        if (navigator.vibrate) navigator.vibrate(25);
+        openConfirm("unpay", idx);
+      }, LONG_PRESS_MS);
+      activeLongPress = { idx, el: btn, timerId, startX: clientX, startY: clientY };
+    }
+
+    function checkLongPressMove(idx, clientX, clientY) {
+      if (!activeLongPress || activeLongPress.idx !== idx) return;
+      const dist = Math.hypot(clientX - activeLongPress.startX, clientY - activeLongPress.startY);
+      if (dist > MOVE_TOLERANCE_PX) cancelLongPress();
+    }
+
     function openDialogSafe() {
       cancelLongPress();
       const dlg = document.getElementById("confirmDialog");
@@ -647,30 +669,42 @@
           btn.addEventListener("click", () => openConfirm("pay", idx));
         } else {
           btn.title = "Segure por 0,5 segundo para cancelar a marcação";
-          btn.addEventListener("pointerdown", (e) => {
-            if (e.pointerType === "mouse" && e.button !== 0) return;
-            cancelLongPress();
-            btn.classList.add("long-press-armed");
-            const startX = e.clientX;
-            const startY = e.clientY;
-            const timerId = setTimeout(() => {
-              activeLongPress = null;
-              btn.classList.remove("long-press-armed");
-              suppressNextClick = true;
-              openConfirm("unpay", idx);
-            }, LONG_PRESS_MS);
-            activeLongPress = { idx, el: btn, timerId, startX, startY };
-          });
-          btn.addEventListener("pointermove", (e) => {
-            if (!activeLongPress || activeLongPress.idx !== idx) return;
-            const dist = Math.hypot(e.clientX - activeLongPress.startX, e.clientY - activeLongPress.startY);
-            if (dist > 10) cancelLongPress();
-          });
-          ["pointerup", "pointerleave", "pointercancel"].forEach((evt) => {
+          btn.addEventListener("contextmenu", (e) => e.preventDefault());
+
+          // Suporte direto a touch (celulares)
+          btn.addEventListener("touchstart", (e) => {
+            const t = e.touches && e.touches[0];
+            if (!t) return;
+            startLongPress(idx, btn, t.clientX, t.clientY);
+          }, { passive: true });
+          btn.addEventListener("touchmove", (e) => {
+            const t = e.touches && e.touches[0];
+            if (!t) return;
+            checkLongPressMove(idx, t.clientX, t.clientY);
+          }, { passive: true });
+          ["touchend", "touchcancel"].forEach((evt) => {
             btn.addEventListener(evt, () => {
               if (activeLongPress && activeLongPress.idx === idx) cancelLongPress();
             });
           });
+
+          // Suporte a mouse / pointer (desktop)
+          btn.addEventListener("pointerdown", (e) => {
+            if (e.pointerType === "touch") return;
+            if (e.button !== 0) return;
+            startLongPress(idx, btn, e.clientX, e.clientY);
+          });
+          btn.addEventListener("pointermove", (e) => {
+            if (e.pointerType === "touch") return;
+            checkLongPressMove(idx, e.clientX, e.clientY);
+          });
+          ["pointerup", "pointerleave", "pointercancel"].forEach((evt) => {
+            btn.addEventListener(evt, (e) => {
+              if (e.pointerType === "touch") return;
+              if (activeLongPress && activeLongPress.idx === idx) cancelLongPress();
+            });
+          });
+
           btn.addEventListener("click", (e) => {
             if (suppressNextClick) {
               suppressNextClick = false;
