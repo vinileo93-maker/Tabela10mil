@@ -225,6 +225,9 @@
       color: var(--text);
       scroll-margin-top: 400px;
       transition: transform 0.2s ease, box-shadow 0.2s ease;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
     }
     .tile.min-pending {
       background: var(--min-bg);
@@ -240,7 +243,12 @@
       background: var(--paid-bg);
       border-color: var(--paid-border);
       color: #065f46;
-      cursor: not-allowed;
+      cursor: pointer;
+    }
+    .tile.paid.long-press-armed {
+      transform: scale(0.96);
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.45);
+      border-color: #dc2626;
     }
     .tile.focus-pulse {
       transform: scale(1.06);
@@ -361,6 +369,7 @@
     const LEGACY_KEY = "desafio_10k_state_v1";
     const DB_NAME = "Desafio10kDB_v2";
     const STORE_NAME = "state";
+    const LONG_PRESS_MS = 3000;
 
     const VALUES = Array.from({ length: 316 }, (_, i) => Number((0.10 + i * 0.20).toFixed(2))).concat(14.40);
     const TARGET = 10000;
@@ -370,6 +379,8 @@
     let pendingAction = null;
     let currentMinIdx = -1;
     let currentMaxIdx = -1;
+    let activeLongPress = null;
+    let suppressNextClick = false;
     const tileElements = new Map();
 
     const fmtBRL = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -558,7 +569,15 @@
       });
     }
 
+    function cancelLongPress() {
+      if (!activeLongPress) return;
+      clearTimeout(activeLongPress.timerId);
+      activeLongPress.el.classList.remove("long-press-armed");
+      activeLongPress = null;
+    }
+
     function openDialogSafe() {
+      cancelLongPress();
       const dlg = document.getElementById("confirmDialog");
       try {
         if (typeof dlg.showModal === "function") {
@@ -580,6 +599,7 @@
     }
 
     function render() {
+      cancelLongPress();
       const totalTiles = VALUES.length;
       const paidSet = new Set(state.paid);
       const pendingCount = totalTiles - state.paid.length;
@@ -621,9 +641,44 @@
           (isPaid ? " paid" : "") +
           (!isPaid && idx === minIdx ? " min-pending" : "") +
           (!isPaid && idx === maxIdx ? " max-pending" : "");
-        btn.disabled = isPaid;
         btn.textContent = fmtBRL(val);
-        if (!isPaid) btn.addEventListener("click", () => openConfirm("pay", idx));
+
+        if (!isPaid) {
+          btn.addEventListener("click", () => openConfirm("pay", idx));
+        } else {
+          btn.title = "Segure por 3 segundos para cancelar a marcação";
+          btn.addEventListener("pointerdown", (e) => {
+            if (e.pointerType === "mouse" && e.button !== 0) return;
+            cancelLongPress();
+            btn.classList.add("long-press-armed");
+            const startX = e.clientX;
+            const startY = e.clientY;
+            const timerId = setTimeout(() => {
+              activeLongPress = null;
+              btn.classList.remove("long-press-armed");
+              suppressNextClick = true;
+              openConfirm("unpay", idx);
+            }, LONG_PRESS_MS);
+            activeLongPress = { idx, el: btn, timerId, startX, startY };
+          });
+          btn.addEventListener("pointermove", (e) => {
+            if (!activeLongPress || activeLongPress.idx !== idx) return;
+            const dist = Math.hypot(e.clientX - activeLongPress.startX, e.clientY - activeLongPress.startY);
+            if (dist > 10) cancelLongPress();
+          });
+          ["pointerup", "pointerleave", "pointercancel"].forEach((evt) => {
+            btn.addEventListener(evt, () => {
+              if (activeLongPress && activeLongPress.idx === idx) cancelLongPress();
+            });
+          });
+          btn.addEventListener("click", (e) => {
+            if (suppressNextClick) {
+              suppressNextClick = false;
+              e.preventDefault();
+            }
+          });
+        }
+
         tileElements.set(idx, btn);
         frag.appendChild(btn);
       });
@@ -644,6 +699,10 @@
         pendingAction = { type: "pay", idx: payload };
         title.textContent = "Confirmar depósito";
         text.textContent = `Confirmar e bloquear o valor ${fmtBRL(VALUES[payload])}?`;
+      } else if (type === "unpay") {
+        pendingAction = { type: "unpay", idx: payload };
+        title.textContent = "Cancelar marcação";
+        text.textContent = `Deseja cancelar a marcação do quadrado ${fmtBRL(VALUES[payload])}?`;
       } else if (type === "manual") {
         const { amount, indices } = payload;
         pendingAction = { type: "manual", amount, indices };
@@ -718,6 +777,25 @@
           state.paid.push(idx);
           state.history.push(idx);
           state.logs.unshift(`[${now}] Confirmou ${fmtBRL(VALUES[idx])}`);
+          state.logs = state.logs.slice(0, 5);
+          pulsedIndices = [idx];
+        }
+      } else if (pendingAction.type === "unpay") {
+        const idx = pendingAction.idx;
+        if (state.paid.includes(idx)) {
+          state.paid = state.paid.filter((n) => n !== idx);
+          state.history = state.history
+            .map((entry) => {
+              if (Number.isInteger(entry)) return entry === idx ? null : entry;
+              if (entry && entry.kind === "batch") {
+                const remaining = entry.indices.filter((n) => n !== idx);
+                if (!remaining.length) return null;
+                return { ...entry, indices: remaining };
+              }
+              return entry;
+            })
+            .filter((entry) => entry !== null);
+          state.logs.unshift(`[${now}] Cancelou ${fmtBRL(VALUES[idx])}`);
           state.logs = state.logs.slice(0, 5);
           pulsedIndices = [idx];
         }
