@@ -521,7 +521,7 @@
 
     function cancelLongPress() {
       if (!activeLongPress) return;
-      clearTimeout(activeLongPress.timerId);
+      if (activeLongPress.rafId) cancelAnimationFrame(activeLongPress.rafId);
       activeLongPress.el.classList.remove("long-press-armed");
       activeLongPress = null;
     }
@@ -531,13 +531,22 @@
       if (source === "touch") touchGuardUntil = Date.now() + 700;
       cancelLongPress();
       btn.classList.add("long-press-armed");
-      const timerId = setTimeout(() => {
-        activeLongPress = null;
-        btn.classList.remove("long-press-armed");
-        suppressNextClickUntil = Date.now() + 900;
-        openConfirm("unpay", idx);
-      }, LONG_PRESS_MS);
-      activeLongPress = { idx, el: btn, timerId, startX: clientX, startY: clientY };
+      const startedAt = performance.now();
+      const record = { idx, el: btn, rafId: 0, startX: clientX, startY: clientY };
+      activeLongPress = record;
+
+      const tick = (now) => {
+        if (activeLongPress !== record) return;
+        if (now - startedAt >= LONG_PRESS_MS) {
+          activeLongPress = null;
+          btn.classList.remove("long-press-armed");
+          suppressNextClickUntil = Date.now() + 900;
+          openConfirm("unpay", idx);
+          return;
+        }
+        record.rafId = requestAnimationFrame(tick);
+      };
+      record.rafId = requestAnimationFrame(tick);
     }
 
     function checkLongPressMove(idx, clientX, clientY) {
